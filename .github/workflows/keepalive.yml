@@ -1,35 +1,33 @@
 name: WISP keepalive
 
-# Render free instances spin down after ~15 minutes without traffic, which
-# makes WISP slow to open and stops its reminder timer.
-# This workflow pings the health endpoint every 5 minutes so the instance
-# stays awake. Public repo, so these runs do not use paid minutes.
+# Render free web services sleep after ~15 minutes without traffic.
+# Small cron steps (*/5) are often delayed or skipped by GitHub, so instead
+# this workflow starts a long run 4 times a day and pings every 4 minutes.
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "0 0,6,12,18 * * *"
   workflow_dispatch:
   push:
     branches: [main]
 
 concurrency:
   group: wisp-keepalive
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 360
     steps:
-      - name: Ping WISP
+      - name: Ping WISP for 5h50m
         run: |
           URL="https://wisp-36v3.onrender.com/api/health"
-          for i in 1 2 3; do
-            CODE=$(curl -sS -m 90 -o /tmp/out -w "%{http_code}" "$URL" || true)
-            echo "try $i -> HTTP $CODE"
-            if [ "$CODE" = "200" ]; then
-              head -c 400 /tmp/out; echo; exit 0
-            fi
-            sleep 20
+          END=$((SECONDS + 21000))
+          ok=0; fail=0
+          while [ $SECONDS -lt $END ]; do
+            CODE=$(curl -sS -m 90 -o /dev/null -w "%{http_code}" "$URL" 2>/dev/null || echo 000)
+            if [ "$CODE" = "200" ]; then ok=$((ok+1)); else fail=$((fail+1)); echo "fail $CODE at $(date -u +%H:%M:%S)"; fi
+            sleep 240
           done
-          echo "WISP did not answer with 200"; exit 1
+          echo "done ok=$ok fail=$fail"
